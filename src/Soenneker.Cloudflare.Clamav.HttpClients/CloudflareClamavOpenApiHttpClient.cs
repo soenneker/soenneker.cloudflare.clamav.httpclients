@@ -13,6 +13,8 @@ namespace Soenneker.Cloudflare.Clamav.HttpClients;
 
 public sealed class CloudflareClamavOpenApiHttpClient : ICloudflareClamavOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(CloudflareClamavOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -26,7 +28,7 @@ public sealed class CloudflareClamavOpenApiHttpClient : ICloudflareClamavOpenApi
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(CloudflareClamavOpenApiHttpClient), (config: _config, baseUrl: _config["Scanner:BaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Scanner:BaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Scanner:ApiKey");
             string authHeaderName = state.config["Scanner:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class CloudflareClamavOpenApiHttpClient : ICloudflareClamavOpenApi
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(CloudflareClamavOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(CloudflareClamavOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
