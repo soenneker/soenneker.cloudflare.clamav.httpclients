@@ -13,12 +13,17 @@ namespace Soenneker.Cloudflare.Clamav.HttpClients;
 
 public sealed class CloudflareClamavOpenApiHttpClient : ICloudflareClamavOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(CloudflareClamavOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(CloudflareClamavOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "http://localhost:8080/";
+    private static readonly Uri _prodBaseAddress = new("http://localhost:8080/");
 
     public CloudflareClamavOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -28,16 +33,17 @@ public sealed class CloudflareClamavOpenApiHttpClient : ICloudflareClamavOpenApi
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Scanner:BaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Scanner:ApiKey");
-            string authHeaderName = state.config["Scanner:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Scanner:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Scanner:BaseUrl"];
+            var apiKey = config.GetStringStrict("Scanner:ApiKey");
+            string authHeaderName = config["Scanner:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Scanner:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 AllowAutoRedirect = false,
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
